@@ -1,0 +1,1258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YouTube Transcript Fetcher</title>
+  <link rel="icon" href="data:,">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --red:    #ff0000;
+      --dark:   #0f0f0f;
+      --surface:#1a1a1a;
+      --card:   #212121;
+      --border: #2e2e2e;
+      --text:   #e8e8e8;
+      --muted:  #888;
+      --accent: #ff4444;
+      --radius: 12px;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--dark);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Header ── */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 32px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    header svg { flex-shrink: 0; }
+    header h1 {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -.3px;
+    }
+    header h1 span { color: var(--red); }
+
+    /* ── Main layout ── */
+    main {
+      flex: 1;
+      max-width: 860px;
+      width: 100%;
+      margin: 40px auto;
+      padding: 0 20px;
+    }
+
+    /* ── Card ── */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px;
+      margin-bottom: 24px;
+    }
+    .card-title {
+      font-size: .75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--muted);
+      margin-bottom: 18px;
+    }
+
+    /* ── Form ── */
+    .field { margin-bottom: 16px; }
+    label {
+      display: block;
+      font-size: .85rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    input[type="text"], select {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      font-size: .95rem;
+      padding: 10px 14px;
+      outline: none;
+      transition: border-color .2s;
+    }
+    input[type="text"]:focus, select:focus {
+      border-color: var(--red);
+    }
+    select option { background: var(--surface); }
+
+    .row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    /* ── Toggle ── */
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .toggle-label { font-size: .9rem; color: var(--text); }
+    .toggle {
+      position: relative;
+      width: 40px;
+      height: 22px;
+      flex-shrink: 0;
+    }
+    .toggle input { opacity: 0; width: 0; height: 0; }
+    .slider {
+      position: absolute;
+      inset: 0;
+      background: var(--border);
+      border-radius: 22px;
+      cursor: pointer;
+      transition: background .2s;
+    }
+    .slider::before {
+      content: '';
+      position: absolute;
+      width: 16px;
+      height: 16px;
+      left: 3px;
+      top: 3px;
+      background: #fff;
+      border-radius: 50%;
+      transition: transform .2s;
+    }
+    .toggle input:checked + .slider { background: var(--red); }
+    .toggle input:checked + .slider::before { transform: translateX(18px); }
+
+    /* ── Buttons ── */
+    .btn-row { display: flex; gap: 10px; }
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      font-size: .9rem;
+      font-weight: 600;
+      padding: 10px 22px;
+      transition: opacity .15s, transform .1s;
+    }
+    button:active { transform: scale(.97); }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+
+    .btn-primary {
+      background: var(--red);
+      color: #fff;
+      flex: 1;
+    }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-ghost {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      font-size: .8rem;
+      padding: 6px 14px;
+    }
+    .btn-ghost:hover { color: var(--text); border-color: var(--text); }
+
+    /* ── Spinner ── */
+    .spinner {
+      display: none;
+      width: 18px;
+      height: 18px;
+      border: 2px solid rgba(255,255,255,.3);
+      border-top-color: #fff;
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+      margin: 0 auto;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Status bar ── */
+    #status {
+      font-size: .8rem;
+      min-height: 18px;
+      margin-top: 10px;
+      transition: color .2s;
+    }
+    #status.error { color: var(--accent); }
+    #status.info  { color: var(--muted); }
+    #status.ok    { color: #4caf50; }
+
+    /* ── Result panel ── */
+    #result-panel { display: none; }
+
+    #result-title {
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 14px;
+      line-height: 1.4;
+      letter-spacing: -.2px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .result-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .result-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      font-size: .75rem;
+      padding: 3px 10px;
+      color: var(--muted);
+    }
+    .badge.generated { border-color: #555; color: #aaa; }
+
+    .tabs {
+      display: flex;
+      gap: 4px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0;
+    }
+    .tab {
+      background: none;
+      border: none;
+      border-bottom: 2px solid transparent;
+      color: var(--muted);
+      font-size: .85rem;
+      font-weight: 600;
+      padding: 8px 16px 10px;
+      border-radius: 0;
+      cursor: pointer;
+      transition: color .15s, border-color .15s;
+    }
+    .tab.active { color: var(--text); border-color: var(--red); }
+
+    /* ── Text view ── */
+    #view-text {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      max-height: 420px;
+      overflow-y: auto;
+      font-size: .9rem;
+      line-height: 1.7;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* ── Table view ── */
+    #view-table { display: none; overflow: hidden; border-radius: 8px; border: 1px solid var(--border); }
+    .table-wrap { max-height: 420px; overflow-y: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+    thead { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+    th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: rgba(255,255,255,.03); }
+    tr.playing td { background: rgba(255,0,0,.08) !important; }
+    .time-cell { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+    /* ── Play button ── */
+    .btn-play {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 36px;
+      min-width: 36px;
+      height: 36px;
+      min-height: 36px;
+      aspect-ratio: 1 / 1;
+      border-radius: 50%;
+      border: none;
+      background: #1565c0;
+      color: #fff;
+      cursor: pointer;
+      flex-shrink: 0;
+      padding: 0;
+      transition: background .15s, transform .1s, box-shadow .15s;
+      box-shadow: 0 2px 6px rgba(0,0,0,.4);
+    }
+    .btn-play svg { display: block; flex-shrink: 0; }
+    .btn-play:hover {
+      background: #1e88e5;
+      box-shadow: 0 4px 14px rgba(21,101,192,.6);
+      transform: scale(1.08);
+    }
+    .btn-play.active {
+      background: var(--red);
+      box-shadow: 0 4px 14px rgba(255,0,0,.5);
+    }
+    .btn-play:active { transform: scale(.88); }
+
+    /* ── Hidden YouTube player ── */
+    #yt-player-wrap {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      width: 0;
+      height: 0;
+      overflow: hidden;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* ── JSON view ── */
+    #view-json { display: none; }
+    #view-json pre {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      max-height: 420px;
+      overflow: auto;
+      font-size: .8rem;
+      line-height: 1.6;
+    }
+
+    /* ── URL History dropdown ── */
+    .url-wrap { position: relative; }
+    #history-dropdown {
+      display: none;
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0; right: 0;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      z-index: 100;
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(0,0,0,.4);
+    }
+    #history-dropdown.open { display: block; }
+    .hist-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 12px 4px;
+      font-size: .7rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      border-bottom: 1px solid var(--border);
+    }
+    .hist-clear {
+      background: none; border: none; color: var(--muted);
+      cursor: pointer; font-size: .7rem; padding: 0;
+    }
+    .hist-clear:hover { color: var(--accent); }
+    .hist-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      cursor: pointer;
+      border-bottom: 1px solid var(--border);
+      transition: background .12s;
+    }
+    .hist-item:last-child { border-bottom: none; }
+    .hist-item:hover { background: rgba(255,255,255,.04); }
+    .hist-thumb {
+      width: 48px;
+      height: 27px;
+      object-fit: cover;
+      border-radius: 4px;
+      flex-shrink: 0;
+      background: var(--border);
+    }
+    .hist-info { flex: 1; min-width: 0; }
+    .hist-url {
+      font-size: .78rem;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .hist-date {
+      font-size: .68rem;
+      color: var(--muted);
+      margin-top: 1px;
+    }
+    .hist-del {
+      background: none; border: none; color: #555;
+      cursor: pointer; font-size: .8rem; padding: 2px 4px;
+      border-radius: 4px; flex-shrink: 0;
+    }
+    .hist-del:hover { color: var(--accent); background: rgba(255,68,68,.1); }
+
+    /* ── Sentences view ── */
+    #sentences-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 420px;
+      overflow-y: auto;
+    }
+    .sent-card {
+      display: grid;
+      grid-template-columns: 28px auto 1fr;
+      align-items: start;
+      gap: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      transition: border-color .15s;
+    }
+    .sent-card:hover { border-color: #444; }
+    .sent-card.playing {
+      border-color: var(--red);
+      background: rgba(255,0,0,.06);
+    }
+    .sent-meta {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      min-width: 70px;
+    }
+    .sent-time {
+      font-size: .72rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .sent-dur {
+      font-size: .72rem;
+      color: #aaa;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .sent-text {
+      font-size: .92rem;
+      line-height: 1.65;
+      color: var(--text);
+      padding-top: 2px;
+    }
+    .sent-text mark {
+      background: rgba(255,68,68,.25);
+      color: var(--text);
+      border-radius: 2px;
+      padding: 0 2px;
+    }
+
+    /* ── Actions ── */
+    .action-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+
+    /* ── Scrollbar ── */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    /* ── Responsive ── */
+    @media (max-width: 560px) {
+      .row { grid-template-columns: 1fr; }
+      header { padding: 14px 20px; }
+      main { margin: 24px auto; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <!-- YouTube play icon -->
+  <svg width="32" height="32" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <rect width="32" height="32" rx="8" fill="#FF0000"/>
+    <path d="M24.5 15.134a1 1 0 010 1.732l-12 6.928A1 1 0 0111 22.928V9.072a1 1 0 011.5-.866l12 6.928z" fill="white"/>
+  </svg>
+  <h1>YouTube <span>Transcript</span> Fetcher</h1>
+</header>
+
+<main>
+
+  <!-- Input card -->
+  <div class="card">
+    <div class="card-title">Video</div>
+
+    <div class="field url-wrap">
+      <label for="video-input">YouTube URL or Video ID</label>
+      <input type="text" id="video-input"
+             placeholder="https://www.youtube.com/watch?v=... or dQw4w9WgXcQ"
+             autocomplete="off" spellcheck="false" />
+      <div id="history-dropdown">
+        <div class="hist-header">
+          <span>Recent videos</span>
+          <button class="hist-clear" id="btn-clear-history">Clear all</button>
+        </div>
+        <div id="history-list"></div>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label for="language">Language</label>
+        <select id="language">
+          <option value="en">English (en)</option>
+          <option value="zh-TW">Traditional Chinese (zh-TW)</option>
+          <option value="zh-Hans">Simplified Chinese (zh-Hans)</option>
+          <option value="ja">Japanese (ja)</option>
+          <option value="ko">Korean (ko)</option>
+          <option value="fr">French (fr)</option>
+          <option value="es">Spanish (es)</option>
+          <option value="de">German (de)</option>
+          <option value="pt">Portuguese (pt)</option>
+          <option value="ru">Russian (ru)</option>
+          <option value="ar">Arabic (ar)</option>
+          <option value="hi">Hindi (hi)</option>
+        </select>
+      </div>
+      <div class="field" style="display:flex;align-items:flex-end;">
+        <button class="btn-secondary" id="btn-list-langs" style="width:100%">
+          ↻ &nbsp;Detect Languages
+        </button>
+      </div>
+    </div>
+
+    <div class="toggle-row">
+      <label class="toggle">
+        <input type="checkbox" id="no-ssl-verify" checked />
+        <span class="slider"></span>
+      </label>
+      <span class="toggle-label">Disable SSL verification <span style="color:var(--muted);font-size:.8rem;">(corporate proxy)</span></span>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn-primary" id="btn-fetch">
+        <span id="btn-label">Get Transcript</span>
+        <span class="spinner" id="spinner"></span>
+      </button>
+    </div>
+
+    <div id="status" class="info"></div>
+  </div>
+
+  <!-- Result card -->
+  <div class="card" id="result-panel">
+    <div id="result-title" style="display:none"></div>
+    <div class="result-header">
+      <div class="result-meta" id="result-meta"></div>
+      <div class="action-row">
+        <button class="btn-ghost" id="btn-copy">⎘ Copy</button>
+        <button class="btn-ghost" id="btn-download-txt">↓ .txt</button>
+        <button class="btn-ghost" id="btn-download-json">↓ .json</button>
+      </div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="text">Plain Text</button>
+      <button class="tab" data-tab="table">Table</button>
+      <button class="tab" data-tab="json">JSON</button>
+      <button class="tab" data-tab="sentences">Sentences</button>
+    </div>
+
+    <div id="view-text"></div>
+
+    <div id="view-table">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:48px"></th>
+              <th>#</th>
+              <th>Start</th>
+              <th>Duration</th>
+              <th>Text</th>
+            </tr>
+          </thead>
+          <tbody id="table-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Hidden YouTube IFrame (audio only — muted video) -->
+    <div id="yt-player-wrap"><div id="yt-player"></div></div>
+
+    <div id="view-json">
+      <pre id="json-content"></pre>
+    </div>
+
+    <div id="view-sentences" style="display:none">
+      <div id="sentences-list"></div>
+    </div>
+  </div>
+
+</main>
+
+<script>
+  const $ = id => document.getElementById(id);
+
+  // ── SVG icon helpers ─────────────────────────────────
+  const ICON_PLAY  = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" style="display:block;pointer-events:none"><polygon points="6,3 20,12 6,21" fill="white"/></svg>`;
+  const ICON_PAUSE = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" style="display:block;pointer-events:none"><rect x="4" y="3" width="5" height="18" rx="1.5" fill="white"/><rect x="15" y="3" width="5" height="18" rx="1.5" fill="white"/></svg>`;
+
+  function setPlayIcon(btn, playing) {
+    btn.innerHTML = playing ? ICON_PAUSE : ICON_PLAY;
+  }
+  const videoInput    = $('video-input');
+  const langSelect    = $('language');
+  const noSslToggle   = $('no-ssl-verify');
+  const btnFetch      = $('btn-fetch');
+  const btnListLangs  = $('btn-list-langs');
+  const btnLabel      = $('btn-label');
+  const spinner       = $('spinner');
+  const statusEl      = $('status');
+  const resultPanel   = $('result-panel');
+  const resultMeta    = $('result-meta');
+  const viewText      = $('view-text');
+  const tableBody     = $('table-body');
+  const jsonContent   = $('json-content');
+
+  let currentData = null;
+
+  // ── Tabs ────────────────────────────────────────────
+  const TAB_VIEWS = { text: 'view-text', table: 'view-table', json: 'view-json', sentences: 'view-sentences' };
+
+  function switchTab(which) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelector(`.tab[data-tab="${which}"]`).classList.add('active');
+    Object.entries(TAB_VIEWS).forEach(([k, id]) => {
+      $(id).style.display = (k === which) ? 'block' : 'none';
+    });
+  }
+
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => switchTab(tab.dataset.tab));
+  });
+
+  // ── Status helpers ───────────────────────────────────
+  function setStatus(msg, type = 'info') {
+    statusEl.textContent = msg;
+    statusEl.className = type;
+  }
+
+  // ── SSL helpers ──────────────────────────────────────
+  function isSslError(msg) {
+    return /ssl|certificate|CERTIFICATE|VERIFY_FAILED/i.test(msg);
+  }
+
+  function flashSslToggle() {
+    const row = noSslToggle.closest('.toggle-row');
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    row.style.transition = 'background .15s';
+    let count = 0;
+    const iv = setInterval(() => {
+      row.style.background = count % 2 === 0 ? 'rgba(255,68,68,.18)' : 'transparent';
+      if (++count > 5) {
+        clearInterval(iv);
+        row.style.background = '';
+        // Auto-suggest enabling the toggle via a hint below it
+        showSslHint();
+      }
+    }, 200);
+  }
+
+  function showSslHint() {
+    let hint = document.getElementById('ssl-hint');
+    if (!hint) {
+      hint = document.createElement('p');
+      hint.id = 'ssl-hint';
+      hint.style.cssText = 'font-size:.8rem;color:#ff8a8a;margin-top:4px;';
+      noSslToggle.closest('.toggle-row').insertAdjacentElement('afterend', hint);
+    }
+    hint.innerHTML = '⚠ SSL error detected — enable <strong>Disable SSL verification</strong> above and try again.';
+    setTimeout(() => { if (hint) hint.textContent = ''; }, 8000);
+  }
+  function setLoading(on) {
+    btnFetch.disabled = on;
+    btnLabel.style.display = on ? 'none' : 'inline';
+    spinner.style.display  = on ? 'inline-block' : 'none';
+  }
+
+  // ── Format seconds → MM:SS.mmm ──────────────────────
+  function fmtTime(s) {
+    const m   = Math.floor(s / 60);
+    const sec = Math.floor(s % 60);
+    const ms  = Math.round((s % 1) * 1000);
+    return `${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}.${String(ms).padStart(3,'0')}`;
+  }
+
+  // ── Fetch transcript ─────────────────────────────────
+  btnFetch.addEventListener('click', async () => {
+    const video = videoInput.value.trim();
+    if (!video) { setStatus('Please enter a YouTube URL or video ID.', 'error'); return; }
+
+    setLoading(true);
+    setStatus('Fetching transcript…');
+    resultPanel.style.display = 'none';
+    currentData = null;
+
+    try {
+      const res = await fetch('/api/transcript', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          video_input: video,
+          language: langSelect.value,
+          no_ssl_verify: noSslToggle.checked,
+        }),
+      });
+      const json = await res.json();
+
+      if (!res.ok || json.error) {
+        const msg = json.error || 'An error occurred.';
+        if (isSslError(msg) && !noSslToggle.checked) {
+          setStatus('SSL certificate error — please enable "Disable SSL verification" and retry.', 'error');
+          flashSslToggle();
+        } else {
+          setStatus(msg, 'error');
+        }
+        return;
+      }
+
+      currentData = json;
+      renderResult(json);
+      setStatus(`${json.entries.length} segments fetched.`, 'ok');
+      recordFetch(video, json.video_id);
+
+    } catch (err) {
+      setStatus('Network error: ' + err.message, 'error');
+    } finally {
+      setLoading(false);
+    }
+  });
+
+  // ── Detect languages ─────────────────────────────────
+  btnListLangs.addEventListener('click', async () => {
+    const video = videoInput.value.trim();
+    if (!video) { setStatus('Please enter a YouTube URL or video ID.', 'error'); return; }
+
+    btnListLangs.disabled = true;
+    btnListLangs.textContent = 'Detecting…';
+    setStatus('Fetching available languages…');
+
+    try {
+      const res = await fetch('/api/languages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ video_input: video, no_ssl_verify: noSslToggle.checked }),
+      });
+      const json = await res.json();
+
+      if (!res.ok || json.error) {
+        const msg = json.error || 'Could not fetch languages.';
+        if (isSslError(msg) && !noSslToggle.checked) {
+          setStatus('SSL certificate error — please enable "Disable SSL verification" and retry.', 'error');
+          flashSslToggle();
+        } else {
+          setStatus(msg, 'error');
+        }
+        return;
+      }
+
+      // Rebuild <select> with detected options
+      langSelect.innerHTML = '';
+      json.languages.forEach(lang => {
+        const opt = document.createElement('option');
+        opt.value = lang.code;
+        opt.textContent = `${lang.name} (${lang.code})${lang.is_generated ? ' ⚡' : ''}`;
+        langSelect.appendChild(opt);
+      });
+      setStatus(`${json.languages.length} languages available. ⚡ = auto-generated`, 'ok');
+
+    } catch (err) {
+      setStatus('Network error: ' + err.message, 'error');
+    } finally {
+      btnListLangs.disabled = false;
+      btnListLangs.textContent = '↻  Detect Languages';
+    }
+  });
+
+  // ── Render result ────────────────────────────────────
+  function renderResult(data) {
+    // Title
+    const titleEl = $('result-title');
+    if (data.title) {
+      titleEl.textContent = data.title;
+      titleEl.style.display = 'block';
+    } else {
+      titleEl.style.display = 'none';
+    }
+
+    // Meta badges
+    resultMeta.innerHTML = `
+      <span class="badge">🎬 ${data.video_id}</span>
+      <span class="badge">${data.language} (${data.language_code})</span>
+      ${data.is_generated ? '<span class="badge generated">⚡ Auto-generated</span>' : ''}
+      <span class="badge">${data.entries.length} segments</span>
+    `;
+
+    // Plain text
+    viewText.textContent = data.entries.map(e => e.text).join('\n');
+
+    // Table — use gap to next segment as the effective duration
+    const entries = data.entries;
+    tableBody.innerHTML = entries.map((e, i) => {
+      const next = entries[i + 1];
+      const effectiveDur = next ? (next.start - e.start) : e.duration;
+      return `
+      <tr data-idx="${i}" data-start="${e.start}" data-dur="${effectiveDur}">
+        <td><button class="btn-play" data-idx="${i}" title="Play this segment">${ICON_PLAY}</button></td>
+        <td class="time-cell">${i + 1}</td>
+        <td class="time-cell">${fmtTime(e.start)}</td>
+        <td class="time-cell">${effectiveDur.toFixed(3)}s</td>
+        <td>${escHtml(e.text)}</td>
+      </tr>`;
+    }).join('');
+
+    // Wire up play buttons
+    tableBody.querySelectorAll('.btn-play').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.dataset.idx);
+        playSegment(idx);
+      });
+    });
+
+    // JSON
+    jsonContent.textContent = JSON.stringify(data.entries, null, 2);
+
+    resultPanel.style.display = 'block';
+
+    // Sentences view
+    renderSentences(data.entries);
+
+    // Reset to text tab
+    switchTab('text');
+  }
+
+  function escHtml(s) {
+    return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  // ── Copy ─────────────────────────────────────────────
+  $('btn-copy').addEventListener('click', async () => {
+    if (!currentData) return;
+    const text = currentData.entries.map(e => e.text).join('\n');
+    await navigator.clipboard.writeText(text);
+    const btn = $('btn-copy');
+    btn.textContent = '✓ Copied';
+    setTimeout(() => btn.textContent = '⎘ Copy', 1500);
+  });
+
+  // ── Download helpers ─────────────────────────────────
+  function download(filename, content, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href = url; a.download = filename; a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  $('btn-download-txt').addEventListener('click', () => {
+    if (!currentData) return;
+    const text = currentData.entries.map(e => e.text).join('\n');
+    download(`transcript_${currentData.video_id}.txt`, text, 'text/plain');
+  });
+
+  $('btn-download-json').addEventListener('click', () => {
+    if (!currentData) return;
+    download(
+      `transcript_${currentData.video_id}.json`,
+      JSON.stringify(currentData.entries, null, 2),
+      'application/json'
+    );
+  });
+
+  // ── Enter key shortcut ───────────────────────────────
+  videoInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { closeHistory(); btnFetch.click(); }
+    if (e.key === 'Escape') closeHistory();
+  });
+
+  // ── URL History (localStorage) ────────────────────────
+  const HIST_KEY  = 'yt_transcript_history';
+  const HIST_MAX  = 10;
+  const dropdown  = $('history-dropdown');
+  const histList  = $('history-list');
+
+  function loadHistory() {
+    try { return JSON.parse(localStorage.getItem(HIST_KEY) || '[]'); }
+    catch { return []; }
+  }
+  function saveHistory(arr) {
+    localStorage.setItem(HIST_KEY, JSON.stringify(arr.slice(0, HIST_MAX)));
+  }
+
+  function pushHistory(url, videoId) {
+    let arr = loadHistory().filter(h => h.videoId !== videoId);
+    arr.unshift({
+      url,
+      videoId,
+      date: new Date().toLocaleString(),
+      thumb: `https://img.youtube.com/vi/${videoId}/mqdefault.jpg`,
+    });
+    saveHistory(arr);
+  }
+
+  function renderHistory() {
+    const arr = loadHistory();
+    if (!arr.length) { closeHistory(); return; }
+
+    histList.innerHTML = arr.map((h, i) => `
+      <div class="hist-item" data-url="${escHtml(h.url)}" data-idx="${i}">
+        <img class="hist-thumb" src="${escHtml(h.thumb)}" alt="" loading="lazy"
+             onerror="this.style.display='none'">
+        <div class="hist-info">
+          <div class="hist-url">${escHtml(h.url)}</div>
+          <div class="hist-date">${escHtml(h.date)}</div>
+        </div>
+        <button class="hist-del" data-idx="${i}" title="Remove">✕</button>
+      </div>
+    `).join('');
+
+    // Click row → fill input
+    histList.querySelectorAll('.hist-item').forEach(row => {
+      row.addEventListener('click', e => {
+        if (e.target.classList.contains('hist-del')) return;
+        videoInput.value = row.dataset.url;
+        closeHistory();
+        btnFetch.click();
+      });
+    });
+
+    // Delete individual entry
+    histList.querySelectorAll('.hist-del').forEach(btn => {
+      btn.addEventListener('click', e => {
+        e.stopPropagation();
+        const arr2 = loadHistory();
+        arr2.splice(parseInt(btn.dataset.idx), 1);
+        saveHistory(arr2);
+        renderHistory();
+      });
+    });
+  }
+
+  function openHistory() {
+    const arr = loadHistory();
+    if (!arr.length) return;
+    renderHistory();
+    dropdown.classList.add('open');
+  }
+  function closeHistory() { dropdown.classList.remove('open'); }
+
+  // Open on focus / input click
+  videoInput.addEventListener('focus', openHistory);
+  videoInput.addEventListener('input', () => {
+    if (!videoInput.value.trim()) openHistory(); else closeHistory();
+  });
+
+  // Clear all
+  $('btn-clear-history').addEventListener('click', () => {
+    saveHistory([]);
+    closeHistory();
+  });
+
+  // Close when clicking outside
+  document.addEventListener('click', e => {
+    if (!dropdown.contains(e.target) && e.target !== videoInput) closeHistory();
+  });
+
+  // Save to history after a successful fetch
+  // (hooked into the existing fetch flow via a custom event)
+  function recordFetch(url, videoId) { pushHistory(url, videoId); }
+
+  // Restore last URL on page load
+  const lastEntry = loadHistory()[0];
+  if (lastEntry) videoInput.value = lastEntry.url;
+
+  // ── Sentence reconstruction ───────────────────────────
+  function buildSentences(entries) {
+    const clean = t => t
+      .replace(/^>>\s*/g, '')      // >> speaker prefix
+      .replace(/\[.*?\]/g, '')     // [Music], [Applause], etc.
+      .replace(/\n/g, ' ')
+      .trim();
+
+    // Build cleaned entry list with effective end times
+    const items = entries
+      .map((e, i) => ({
+        text:    clean(e.text),
+        start:   e.start,
+        endTime: entries[i + 1] ? entries[i + 1].start : (e.start + e.duration),
+      }))
+      .filter(e => e.text);
+
+    if (!items.length) return [];
+
+    // Concatenate all text into one string and map every character → item index
+    let fullText    = '';
+    const charToIdx = [];   // charToIdx[charPos] = index in items[]
+
+    for (let i = 0; i < items.length; i++) {
+      const t = items[i].text;
+      for (let j = 0; j < t.length; j++) charToIdx.push(i);
+      fullText += t;
+      if (i < items.length - 1) {
+        charToIdx.push(i);  // the joining space belongs to this item
+        fullText += ' ';
+      }
+    }
+
+    // Interpolate a timestamp for a character position within the full text.
+    // If the char falls inside a segment that spans multiple sentences, we
+    // estimate the time proportionally based on char offset within that segment.
+    function interpTime(charPos) {
+      charPos = Math.max(0, Math.min(charPos, charToIdx.length - 1));
+      const idx  = charToIdx[charPos];
+      const item = items[idx];
+
+      // Find the char range that belongs to this segment
+      let lo = charPos, hi = charPos;
+      while (lo > 0 && charToIdx[lo - 1] === idx) lo--;
+      while (hi < charToIdx.length - 1 && charToIdx[hi + 1] === idx) hi++;
+
+      const segLen   = hi - lo + 1;
+      const fraction = segLen > 1 ? (charPos - lo) / segLen : 0;
+      return item.start + fraction * (item.endTime - item.start);
+    }
+
+    // Split on sentence-ending punctuation followed by whitespace (or end of string)
+    const sentences = [];
+    const boundary  = /[.!?]+(?:\s+|$)/g;
+    let sentStart   = 0;
+    let match;
+
+    while ((match = boundary.exec(fullText)) !== null) {
+      const punctEnd = match.index + match[0].trimEnd().length;
+      const sentText = fullText.slice(sentStart, punctEnd).trim();
+
+      if (sentText) {
+        const nextStart = match.index + match[0].length;  // first char after whitespace
+        sentences.push({
+          start:   interpTime(sentStart),
+          endTime: interpTime(Math.min(nextStart, charToIdx.length - 1)),
+          text:    sentText,
+        });
+      }
+      sentStart = match.index + match[0].length;
+    }
+
+    // Flush remaining text without terminal punctuation
+    if (sentStart < fullText.length) {
+      const remaining = fullText.slice(sentStart).trim();
+      if (remaining) {
+        sentences.push({
+          start:   interpTime(sentStart),
+          endTime: items[items.length - 1].endTime,
+          text:    remaining,
+        });
+      }
+    }
+
+    return sentences;
+  }
+
+  function renderSentences(entries) {
+    const sents = buildSentences(entries);
+    const list  = $('sentences-list');
+
+    list.innerHTML = sents.map((s, i) => `
+      <div class="sent-card" data-sidx="${i}" data-start="${s.start}" data-end="${s.endTime}">
+        <button class="btn-play sent-play" data-sidx="${i}" title="Play sentence">${ICON_PLAY}</button>
+        <div class="sent-meta">
+          <span class="sent-time">▷ ${fmtTime(s.start)}</span>
+          <span class="sent-dur">⏱ ${(s.endTime - s.start).toFixed(3)}s</span>
+        </div>
+        <div class="sent-text">${escHtml(s.text)}</div>
+      </div>
+    `).join('');
+
+    list.querySelectorAll('.sent-play').forEach(btn => {
+      btn.addEventListener('click', () => playSentence(parseInt(btn.dataset.sidx)));
+    });
+  }
+
+  function playSentence(sidx) {
+    const card     = $('sentences-list').querySelector(`.sent-card[data-sidx="${sidx}"]`);
+    const videoId  = currentData.video_id;
+    const start    = parseFloat(card.dataset.start);
+    const end      = parseFloat(card.dataset.end);
+    const duration = end - start;
+
+    // Reuse segment stop if clicking same card
+    if (activeSentCard && activeSentCard.dataset.sidx == sidx &&
+        activeSentCard.classList.contains('playing')) {
+      stopSentPlayback();
+      return;
+    }
+    stopSentPlayback();
+    stopPlayback();   // also stop any segment-level playback
+
+    activeSentCard = card;
+    card.classList.add('playing');
+    const btn = card.querySelector('.sent-play');
+    btn.classList.add('active');
+    setPlayIcon(btn, true);
+
+    if (!ytReady) { ytPendingPlay = { start, duration }; return; }
+    ensurePlayer(videoId, () => doPlay(start, duration, end));
+  }
+
+  let activeSentCard = null;
+
+  function stopSentPlayback() {
+    if (!activeSentCard) return;
+    activeSentCard.classList.remove('playing');
+    const btn = activeSentCard.querySelector('.sent-play');
+    if (btn) { btn.classList.remove('active'); setPlayIcon(btn, false); }
+    activeSentCard = null;
+  }
+
+  // ── YouTube IFrame Player ─────────────────────────────
+  let ytPlayer      = null;
+  let ytReady       = false;
+  let ytPendingPlay = null;   // {start, duration} to play once ready
+  let stopTimer     = null;
+  let activeBtn     = null;
+  let activeRow     = null;
+
+  // Load IFrame API script once
+  (function loadYTApi() {
+    if (window.YT) return;
+    const tag = document.createElement('script');
+    tag.src = 'https://www.youtube.com/iframe_api';
+    document.head.appendChild(tag);
+  })();
+
+  // Called automatically by the IFrame API when it's ready
+  window.onYouTubeIframeAPIReady = function () {
+    // Player will be (re)created when the first video is loaded
+    ytReady = true;
+    if (ytPendingPlay) {
+      const p = ytPendingPlay;
+      ytPendingPlay = null;
+      doPlay(p.start, p.duration);
+    }
+  };
+
+  function ensurePlayer(videoId, onReady) {
+    if (ytPlayer && ytPlayer.getVideoData && ytPlayer.getVideoData().video_id === videoId) {
+      onReady();
+      return;
+    }
+    // Destroy old player if switching video
+    if (ytPlayer) { ytPlayer.destroy(); ytPlayer = null; }
+
+    ytPlayer = new YT.Player('yt-player', {
+      width: 1, height: 1,
+      videoId: videoId,
+      playerVars: {
+        autoplay: 0,
+        controls: 0,
+        disablekb: 1,
+        modestbranding: 1,
+        rel: 0,
+        origin: window.location.origin,
+      },
+      events: {
+        onReady: () => onReady(),
+        onError: (e) => console.warn('YT player error', e.data),
+      },
+    });
+  }
+
+  function playSegment(idx) {
+    if (!currentData) return;
+    const row      = tableBody.querySelector(`tr[data-idx="${idx}"]`);
+    const videoId  = currentData.video_id;
+    const start    = parseFloat(row.dataset.start);
+    const duration = parseFloat(row.dataset.dur);
+
+    // If clicking the same segment while playing → stop
+    if (activeBtn && activeBtn.dataset.idx == idx && activeBtn.classList.contains('active')) {
+      stopPlayback();
+      return;
+    }
+
+    stopPlayback();
+
+    // Highlight row + button
+    activeBtn = tableBody.querySelector(`.btn-play[data-idx="${idx}"]`);
+    activeRow = tableBody.querySelector(`tr[data-idx="${idx}"]`);
+    if (activeBtn) { activeBtn.classList.add('active'); setPlayIcon(activeBtn, true); }
+    if (activeRow) activeRow.classList.add('playing');
+
+    if (!ytReady) {
+      ytPendingPlay = { start, duration };
+      return;
+    }
+
+    ensurePlayer(videoId, () => doPlay(start, duration));
+  }
+
+  function doPlay(start, duration, explicitEnd) {
+    if (!ytPlayer || !ytPlayer.seekTo) return;
+    ytPlayer.seekTo(start, true);
+    ytPlayer.playVideo();
+    clearTimeout(stopTimer);
+
+    const endTime = explicitEnd !== undefined ? explicitEnd : (start + duration);
+
+    function checkTime() {
+      if (!activeBtn && !activeSentCard) return;   // stopped externally
+      const state = ytPlayer.getPlayerState();
+      const pos   = ytPlayer.getCurrentTime();
+      if (state === YT.PlayerState.PLAYING && pos >= endTime) {
+        stopPlayback();
+        stopSentPlayback();
+      } else {
+        stopTimer = setTimeout(checkTime, 80);
+      }
+    }
+    stopTimer = setTimeout(checkTime, 200);
+  }
+
+  function stopPlayback() {
+    clearTimeout(stopTimer);
+    if (ytPlayer && ytPlayer.pauseVideo) ytPlayer.pauseVideo();
+    if (activeBtn) { activeBtn.classList.remove('active'); setPlayIcon(activeBtn, false); }
+    if (activeRow) activeRow.classList.remove('playing');
+    activeBtn = null;
+    activeRow = null;
+    stopSentPlayback();
+  }
+
+  // Stop playback when a new transcript is fetched
+  document.getElementById('btn-fetch').addEventListener('click', () => stopPlayback(), true);
+</script>
+</body>
+</html>
